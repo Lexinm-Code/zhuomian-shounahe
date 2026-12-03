@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0"
-start "" pythonw йуди╨п.py
+start "" pythonw "т╢бК\йуди╨п.py"

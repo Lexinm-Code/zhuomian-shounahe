@@ -82,15 +82,28 @@ from 桌面钩子 import 桌面双击钩子
 # ---------------- 常量与配置 ----------------
 
 # 程序目录：打包后（PyInstaller）sys.frozen=True，exe 在 sys.executable 的父目录；
-# 开发时 sys.frozen 不存在，用 __file__ 的父目录。
+# 开发时源码在 源码/ 下，项目根是它的上一级，数据和资源都放项目根。
 # 注意：打包后 PyInstaller 会把临时解压目录设成 sys._MEIPASS（那是 _internal/），
 # 我们不要用那个，要用 sys.executable 的父目录——那才是用户放 exe 的地方。
 if getattr(sys, 'frozen', False):
     程序目录 = os.path.dirname(sys.executable)   # 打包后：exe 所在目录
 else:
-    程序目录 = os.path.dirname(os.path.abspath(__file__))  # 开发时：源码所在目录
+    程序目录 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 开发时：项目根
 数据目录 = os.path.join(程序目录, "收纳盒数据")
-版本 = "1.0.10"  # 托盘"关于"对话框显示用
+版本 = "1.0.11"  # 托盘"关于"对话框显示用
+
+
+def 资源路径(文件名):
+    """资源统一放在 资源/：打包后从 exe 同级或 _internal 里找，开发时从项目根找。
+    最后回退到 exe 同级，兼容旧版直接放根目录的布局。"""
+    候选 = [os.path.join(程序目录, "资源", 文件名)]
+    if getattr(sys, "frozen", False):
+        候选.append(os.path.join(getattr(sys, "_MEIPASS", 程序目录), "资源", 文件名))
+    候选.append(os.path.join(程序目录, 文件名))
+    for 路径 in 候选:
+        if os.path.exists(路径):
+            return 路径
+    return 候选[0]
 配置文件 = os.path.join(数据目录, "配置.json")
 内部拖放格式 = "application/x-shouna-tiaomu"
 非法文件字符 = re.compile(r'[\\/:*?"<>|]')
@@ -2435,18 +2448,10 @@ class 赞助对话框(QDialog):
         布局.addLayout(按钮行)
 
     def _加载收款码(self, 文件名):
-        """加载收款码图片。
-        优先级：
-        1. 先查 exe 同级（用户可手动替换收款码）
-        2. 再查 sys._MEIPASS（onefile 打包后 PyInstaller 解压的临时目录，内嵌资源在这）
-        3. 都没有 → 显示占位提示
-        这样 onefile 打包默认带内嵌收款码，但用户想自己换的话也可以。"""
-        图片路径 = os.path.join(程序目录, 文件名)
-        if not os.path.exists(图片路径) and getattr(sys, 'frozen', False):
-            # onefile 模式：资源解压到 sys._MEIPASS 临时目录
-            内嵌路径 = os.path.join(sys._MEIPASS, 文件名)
-            if os.path.exists(内嵌路径):
-                图片路径 = 内嵌路径
+        """加载 资源/ 下的收款码图片。
+        打包后依次查 exe 同级 资源/、_internal/资源/，最后兼容旧版根目录；
+        开发时查项目根 资源/。都没有 → 显示占位提示。"""
+        图片路径 = 资源路径(文件名)
         if os.path.exists(图片路径):
             pix = QPixmap(图片路径)
             if not pix.isNull():
