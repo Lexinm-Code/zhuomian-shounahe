@@ -57,7 +57,7 @@ open(_启动日志路径, "w", encoding="utf-8").close()
 写启动日志("脚本开始执行")
 
 from PyQt5.QtCore import (Qt, QRect, QSize, QTimer, QEvent, pyqtSignal, QMimeData,
-                          QFileInfo, QAbstractNativeEventFilter, QThread)
+                          QFileInfo, QAbstractNativeEventFilter)
 写启动日志("PyQt5.QtCore 加载完成")
 from PyQt5.QtGui import (QColor, QCursor, QFont, QIcon, QImage, QImageReader,
                          QKeySequence, QDrag, QPainter, QPixmap, QGuiApplication)
@@ -66,8 +66,7 @@ from PyQt5.QtWidgets import (QApplication, QAction, QCheckBox, QDialog, QFrame,
                              QMessageBox, QPushButton, QKeySequenceEdit, QScrollArea,
                              QSpinBox, QStyle, QSystemTrayIcon, QSlider,
                              QToolButton, QVBoxLayout, QWidget, QFileIconProvider,
-                             QStackedWidget, QLineEdit, QComboBox, QListWidget,
-                             QListWidgetItem, QFileDialog)
+                             QStackedWidget, QLineEdit, QComboBox)
 写启动日志("PyQt5 界面库全部加载完成")
 
 import win32api
@@ -80,9 +79,6 @@ import winsound  # 内置库：播 Windows 系统音效，给盒内图标做音�
 from 桌面钩子 import 桌面双击钩子
 写启动日志("鼠标钩子模块加载完成，开始建界面")
 
-import 动态壁纸 as 动态壁纸模块  # 动态壁纸引擎（GIF + 视频，贴在桌面图标底下那层）
-动态壁纸模块.写日志 = 写启动日志  # 引擎内部的报错统一进启动日志，方便排查
-
 # ---------------- 常量与配置 ----------------
 
 # 程序目录：打包后（PyInstaller）sys.frozen=True，exe 在 sys.executable 的父目录；
@@ -94,7 +90,7 @@ if getattr(sys, 'frozen', False):
 else:
     程序目录 = os.path.dirname(os.path.abspath(__file__))  # 开发时：源码所在目录
 数据目录 = os.path.join(程序目录, "收纳盒数据")
-版本 = "1.0.10"  # 托盘"关于"对话框显示用（1.0.10：动态壁纸支持视频，mp4/webm/mkv 等静音循环）
+版本 = "1.0.10"  # 托盘"关于"对话框显示用
 配置文件 = os.path.join(数据目录, "配置.json")
 内部拖放格式 = "application/x-shouna-tiaomu"
 非法文件字符 = re.compile(r'[\\/:*?"<>|]')
@@ -252,12 +248,6 @@ def 加载配置():
         # 桌面自动收纳（美化桌面）：桌面上新出现的散落文件自动搬进盒子对应分类，
         # 桌面永远只剩他自己留的那几个图标——默认关，要他在设置里自己打开
         "桌面自动收纳": bool(数据.get("桌面自动收纳", False)),
-        # 动态壁纸（GIF / 视频）：开启状态 + 当前用哪个素材 + 全屏时自动暂停
-        "壁纸开启": bool(数据.get("壁纸开启", False)),
-        "壁纸文件": str(数据.get("壁纸文件", "")),
-        "壁纸全屏暂停": bool(数据.get("壁纸全屏暂停", True)),
-        # 随包发的内置动图只往数据目录复制一次（他删了就不会再冒出来）
-        "壁纸素材已导入": bool(数据.get("壁纸素材已导入", False)),
         # 新用户不再预置"常用"：删掉常用置顶功能后它只是个空标签，
         # 首次启动由下面的预置逻辑建齐 全部/文档/图片/视频/音乐/软件/压缩包/其他
         "分类": 数据.get("分类") or [],
@@ -544,6 +534,36 @@ def 建快捷方式(lnk路径, 目标路径):
     s.save()
 
 
+def 快捷方式目标(路径):
+    """读 .lnk / .url 的目标路径；不是快捷方式、或者读不出来就返回空串"""
+    try:
+        if 路径 and os.path.exists(路径) and 路径.lower().endswith((".lnk", ".url")):
+            return 取shell().CreateShortcut(路径).TargetPath or ""
+    except Exception:
+        pass
+    return ""
+
+
+def 程序安装目录(路径):
+    """从这个图标对应的文件推出"程序所在的安装目录"：
+    .lnk/.url 先解析目标再取其父目录；.exe 之类直接取父目录。
+    目标是文件夹（绿色软件常是整目录）就把文件夹本身当安装目录。
+    解析不出来（目标不存在 / UWP 那种空目标）就返回空串，交给调用方提示。"""
+    if not 路径:
+        return ""
+    目标 = 路径
+    if 路径.lower().endswith((".lnk", ".url")):
+        目标 = 快捷方式目标(路径)
+        if not 目标:
+            return ""
+    if not os.path.exists(目标):
+        return ""
+    if os.path.isdir(目标):
+        return 目标
+    目录 = os.path.dirname(目标)
+    return 目录 if 目录 and os.path.isdir(目录) else ""
+
+
 def 避让路径(路径):
     """路径已存在时追加序号，避免覆盖"""
     if not os.path.exists(路径):
@@ -598,68 +618,6 @@ def 写自动收纳日志(文本):
     try:
         with open(os.path.join(数据目录, "桌面自动收纳日志.txt"), "a", encoding="utf-8") as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {文本}\n")
-    except Exception:
-        pass
-
-
-# ---------------- 动态壁纸（GIF）集成 ----------------
-# 引擎本体在 动态壁纸.py。这里只管三件事：素材放哪、内置素材入库、出问题时闭嘴退回。
-
-壁纸素材子目录名 = "动态壁纸"   # 收纳盒数据\动态壁纸\
-
-
-def 取壁纸素材目录():
-    """每次现算，别在 import 时定死——冒烟测试会把 数据目录 换成临时目录。"""
-    return os.path.join(数据目录, 壁纸素材子目录名)
-
-
-if getattr(sys, "frozen", False):
-    # 打包版：随包发的动图在 _internal\壁纸素材 里（PyInstaller 的 datas 落点）
-    内置壁纸目录 = os.path.join(getattr(sys, "_MEIPASS", 程序目录), "壁纸素材")
-else:
-    内置壁纸目录 = os.path.join(程序目录, "壁纸素材")
-
-
-def 导入内置壁纸素材():
-    """第一次启动：把随包发的几张动图复制进 收纳盒数据\动态壁纸\。
-    只复制一次——他之后删掉的那张不会被"好心"塞回来。"""
-    if 配置.get("壁纸素材已导入"):
-        return
-    素材目录 = 取壁纸素材目录()
-    try:
-        os.makedirs(素材目录, exist_ok=True)
-        for 名 in os.listdir(内置壁纸目录):
-            if not 名.lower().endswith(".gif"):
-                continue
-            目标 = os.path.join(素材目录, 名)
-            if not os.path.exists(目标):
-                shutil.copy2(os.path.join(内置壁纸目录, 名), 目标)
-    except Exception as e:
-        写启动日志(f"内置壁纸素材复制失败（不影响程序）：{type(e).__name__}: {e}")
-    配置["壁纸素材已导入"] = True
-    保存配置()
-
-
-def 存进壁纸素材(路径):
-    """把任意一张 gif 收进素材目录（右键图标"设为动态壁纸"、从网上下载都走这里），
-    返回素材目录里的那份路径。复制失败就退回原路径。"""
-    素材目录 = 取壁纸素材目录()
-    try:
-        os.makedirs(素材目录, exist_ok=True)
-        目标 = os.path.join(素材目录, os.path.basename(路径))
-        if os.path.normcase(目标) != os.path.normcase(路径):
-            shutil.copy2(路径, 目标)
-        return 目标
-    except Exception:
-        return 路径
-
-
-def 托盘气泡(托盘, 文本):
-    """托盘右下角冒一句小提示。壁纸开关、自动收纳都靠它给反馈；出错绝不能影响主流程。"""
-    if 托盘 is None:
-        return
-    try:
-        托盘.showMessage("桌面收纳盒", 文本, QSystemTrayIcon.Information, 2500)
     except Exception:
         pass
 
@@ -846,7 +804,10 @@ class 盒内图标(QToolButton):
         return os.path.join(数据目录, self.所属["名称"], self.条目["文件"])
 
     def _open_item(self):
-        """打开条目（双击或菜单）"""
+        """打开条目（双击或菜单）。先收起盒子再启动：
+        盒子是置顶窗口，留在前台会把刚打开的程序/资源管理器压在后面、抢它的激活。"""
+        if not self.主窗._固定:
+            self.主窗.hide()
         try:
             os.startfile(self.绝对路径())
         except Exception:
@@ -959,12 +920,9 @@ class 盒内图标(QToolButton):
         菜单.addAction("打开", self._open_item)
         菜单.addSeparator()
         菜单.addAction("📂 打开所在位置", self._open_folder)   # 槽名 ASCII！
+        菜单.addAction("⚙ 打开程序所在安装目录", self._open_install_dir)  # 槽名 ASCII！
         菜单.addAction("📋 复制文件路径", self._copy_path)      # 槽名 ASCII！
         菜单.addAction("🗂 查看文件属性", self._show_properties)  # 槽名 ASCII！
-        if 动态壁纸模块.是壁纸素材(self.绝对路径()):
-            # 动图/视频右键就能直接当壁纸用，不用去设置里翻路径
-            菜单.addAction("🌈 设为动态壁纸",
-                           lambda: self.主窗.设为动态壁纸(self.绝对路径()))
         菜单.addSeparator()
         if self.条目.get("原路径"):
             菜单.addAction("↩ 恢复到原来的位置",
@@ -976,16 +934,44 @@ class 盒内图标(QToolButton):
         菜单.exec_(事件.globalPos())
 
     def _open_folder(self):
-        """用资源管理器打开所在文件夹并选中文件（Windows Shell 特性）"""
+        """用资源管理器打开所在文件夹并选中文件（Windows Shell 特性）。
+        先收起盒子，别让置顶的盒子压住/抢走刚打开的资源管理器。"""
         import subprocess
         p = self.绝对路径()
         if not os.path.exists(p):
             return
+        if not self.主窗._固定:
+            self.主窗.hide()
         try:
             # /select 让资源管理器打开文件夹并选中该文件
             subprocess.Popen(["explorer", "/select,", p])
         except Exception:
             os.startfile(os.path.dirname(p))
+
+    def _open_install_dir(self):
+        """打开这个图标里那个程序自己的安装目录（不是盒子目录，也不是快捷方式所在目录）。
+        盒子里存的可能是快捷方式，也可能是原文件本身，两种都先解析出程序再取父目录。"""
+        import subprocess
+        目录 = ""
+        for 候选 in (self.绝对路径(), self.条目.get("原路径") or ""):
+            if 候选 and os.path.exists(候选):
+                目录 = 程序安装目录(候选)
+                if 目录:
+                    break
+        if not 目录:
+            QMessageBox.information(
+                self, "打开程序所在安装目录",
+                "「%s」对应不到具体程序，找不到它所在的安装目录。" % self.条目.get("名称", ""))
+            return
+        if not self.主窗._固定:
+            self.主窗.hide()
+        try:
+            subprocess.Popen(["explorer", 目录])
+        except Exception:
+            try:
+                os.startfile(目录)
+            except Exception as e:
+                QMessageBox.warning(self, "打开失败", str(e))
 
     def _delete_to_trash(self):
         """删除图标 = 把盒子里这个文件送进回收站（后悔可去回收站找回），再移除条目。
@@ -1286,18 +1272,43 @@ class 分类页(QWidget):
                 self.主窗.拖入(self.分类, 路径)
 
 
+def 显示器矩形(hwnd):
+    """hwnd 所在那块显示器的完整矩形（物理像素）。
+    ★ 2026-11-17 踩过的坑：win32api.GetMonitorInfo 返回的是 dict（键 'Monitor'/'Work'/'Flags'），
+      老代码按元组写成 [0]，直接 KeyError 又被 except 吞掉 → 全屏判断永远返回 False，
+      表现就是打英雄联盟（无边框）时鼠标顶到屏幕边照样弹出收纳盒、还把游戏切出去。"""
+    显示器 = win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
+    return win32api.GetMonitorInfo(显示器)["Monitor"]
+
+
+def 窗口可见矩形(hwnd):
+    """窗口真正可见的矩形。DWM 扩展边框不含 Windows 额外加的那圈隐形阴影，
+    量无边框游戏窗口才准；取不到就退回 GetWindowRect。"""
+    矩形 = wintypes.RECT()
+    try:
+        结果 = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            hwnd, 9,  # DWMWA_EXTENDED_FRAME_BOUNDS
+            ctypes.byref(矩形), ctypes.sizeof(矩形))
+        if 结果 == 0 and 矩形.right > 矩形.left and 矩形.bottom > 矩形.top:
+            return (矩形.left, 矩形.top, 矩形.right, 矩形.bottom)
+    except Exception:
+        pass
+    return win32gui.GetWindowRect(hwnd)
+
+
 def 前台是全屏():
-    """前台窗口完整盖住了它所在的整个显示器 → 认为是游戏独占全屏/全屏视频/F11 全屏。
+    """前台窗口完整盖住了它所在的整个显示器 → 认为是游戏全屏/无边框游戏/全屏视频。
     普通"最大化窗口"不算（它让出了任务栏，面积小于整屏），不影响日常边缘唤出。"""
     try:
         hwnd = win32gui.GetForegroundWindow()
         if not hwnd:
             return False
-        屏矩形 = win32api.GetMonitorInfo(
-            win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST))[0]
-        窗矩形 = win32gui.GetWindowRect(hwnd)
-        return ((窗矩形[2] - 窗矩形[0]) >= (屏矩形[2] - 屏矩形[0]) and
-                (窗矩形[3] - 窗矩形[1]) >= (屏矩形[3] - 屏矩形[1]))
+        屏 = 显示器矩形(hwnd)
+        窗 = 窗口可见矩形(hwnd)
+        屏宽, 屏高 = 屏[2] - 屏[0], 屏[3] - 屏[1]
+        窗宽, 窗高 = 窗[2] - 窗[0], 窗[3] - 窗[1]
+        # 留 4 像素容差：无边框游戏窗口常比屏幕窄/矮一两像素（DWM 取整、缩放假发）
+        return 窗宽 >= 屏宽 - 4 and 窗高 >= 屏高 - 4
     except Exception:
         return False
 
@@ -1350,7 +1361,7 @@ class 收纳盒窗口(QWidget):
         self.设置钮.setObjectName("固定钮")  # 复用现有按钮样式
         self.设置钮.setText("⚙️")
         self.设置钮.setCursor(Qt.PointingHandCursor)
-        self.设置钮.setToolTip("设置：窗口大小 / 图标间距滑杆 / 配色 / 桌面自动收纳 / 动态壁纸")
+        self.设置钮.setToolTip("设置：窗口大小 / 图标间距滑杆 / 配色 / 桌面自动收纳")
         self.设置钮.clicked.connect(self._show_settings)  # 槽名必须 ASCII！
 
         # 赞助按钮：低调灰色小图标，悬停变彩色
@@ -1447,7 +1458,6 @@ class 收纳盒窗口(QWidget):
         # 桌面自动收纳：托盘引用由 main() 建好托盘后回填；扫描器 5 秒一跳，
         # 真正的开关判断在 _scan_desktop 里（配置["桌面自动收纳"] 关着就直接返回）
         self.托盘 = None
-        self.壁纸 = None   # 壁纸管理器由 main() 建好 Qt 事件循环环境后回填
         self._桌面稳定 = {}   # 桌面路径 -> (大小, 修改时间, 第一次看到的时间)
         self._桌面收纳计时 = QTimer(self)
         self._桌面收纳计时.setInterval(桌面扫描间隔毫秒)
@@ -1962,54 +1972,6 @@ class 收纳盒窗口(QWidget):
             except Exception:
                 pass
 
-    # --- 动态壁纸 ---
-
-    def 设为动态壁纸(self, 路径):
-        """右键盒内动图/视频图标用：把它收进素材目录并立刻贴上，同时记住"壁纸开着"。"""
-        if not 动态壁纸模块.是壁纸素材(路径):
-            return
-        if self.壁纸 is None:
-            QMessageBox.information(self, "动态壁纸", "壁纸引擎还没准备好，稍后再试一次")
-            return
-        存好 = 存进壁纸素材(路径)
-        if not self.壁纸.换上(存好):
-            return
-        配置["壁纸开启"] = True
-        配置["壁纸文件"] = 存好
-        保存配置()
-        播放双击音效()
-        if self.托盘 is not None:
-            try:
-                self.托盘.showMessage("桌面收纳盒",
-                                      "动态壁纸已换成「%s」\n不想要了就去设置里把勾去掉。"
-                                      % os.path.splitext(os.path.basename(存好))[0],
-                                      QSystemTrayIcon.Information, 3000)
-            except Exception:
-                pass
-
-    def 按配置应用壁纸(self):
-        """照配置开/关壁纸；配置说要开但文件没了就 quietly 关掉。
-        已经贴着同一张就别重来（重贴会让动图跳回第一帧）。"""
-        if self.壁纸 is None:
-            return
-        if not 配置.get("壁纸开启", False):
-            if self.壁纸.在运行():
-                self.壁纸.停下()
-            return
-        路径 = 配置.get("壁纸文件", "")
-        if not 路径 or not os.path.exists(路径):
-            候选 = self.壁纸.列素材()
-            路径 = 候选[0] if 候选 else ""
-        if not 路径:
-            配置["壁纸开启"] = False
-            if self.壁纸.在运行():
-                self.壁纸.停下()
-            return
-        if self.壁纸.在运行() and self.壁纸.当前 == 路径:
-            return
-        if self.壁纸.换上(路径):
-            配置["壁纸文件"] = 路径
-
     def 移动条目(self, 源分类名, 文件名, 目标分类, 目标文件名=None):
         """把源分类里的条目移到目标分类。
         目标文件名：落在某个图标上时传它，插到该图标前面（拖拽排序）；
@@ -2099,273 +2061,8 @@ class 收纳盒窗口(QWidget):
 
 # ---------------- 设置对话框 ----------------
 
-class 收图中止(Exception):
-    """干什么：他关了窗口但后台还在下，用它把下载循环打断，别硬拽着界面一起死。"""
-
-
-_放生的线程们 = []  # 关窗时还没跑完的线程挂这儿：断开信号后让它自己收摊，Qt 才不会崩
-
-
-class 找图线程(QThread):
-    """后台全网搜 GIF 动图（百度图片 → 360 图片 → GitHub 兜底），界面不卡死。
-    信号名必须用 ASCII——Qt 直连中文信号名会 UnicodeEncodeError。"""
-    progress = pyqtSignal(str)
-    done = pyqtSignal(object)
-
-    def __init__(self, 关键词, 目标目录, parent=None):
-        super().__init__(parent)
-        self.关键词 = 关键词
-        self.目标目录 = 目标目录
-        self.要停 = False
-
-    def 停下(self):
-        self.要停 = True
-
-    def _报(self, 文本):
-        if self.要停:
-            raise 收图中止()
-        self.progress.emit(文本)
-
-    def run(self):
-        结果 = []
-        try:
-            结果 = 动态壁纸模块.全网找GIF(self.关键词, self.目标目录, 进度=self._报)
-        except 收图中止:
-            return                      # 他已经关窗了，安静收摊
-        except Exception as e:  # 引擎内部已经兜过一层，这里只是最后一道保险
-            结果 = []
-            写启动日志(f"网上找图线程出错：{type(e).__name__}: {e}")
-        self.done.emit(结果)
-
-
-class 收图线程(QThread):
-    """后台把一条链接里的动图收进素材目录，界面不卡死。
-    信号名必须用 ASCII——Qt 直连中文信号名会 UnicodeEncodeError。"""
-    progress = pyqtSignal(str)
-    done = pyqtSignal(object)
-
-    def __init__(self, 网址, 目标目录, parent=None):
-        super().__init__(parent)
-        self.网址 = 网址
-        self.目标目录 = 目标目录
-        self.要停 = False
-
-    def 停下(self):
-        self.要停 = True
-
-    def _报(self, 文本):
-        if self.要停:
-            raise 收图中止()
-        self.progress.emit(文本)
-
-    def run(self):
-        结果 = None
-        try:
-            结果 = 动态壁纸模块.存网上动图(self.网址, self.目标目录, 进度=self._报)
-        except 收图中止:
-            return                      # 他已经关窗了，安静收摊
-        except ValueError as e:      # 引擎给的就是人话，直接上屏
-            self.progress.emit(str(e))
-        except Exception as e:
-            self.progress.emit("收不下来：%s（网络不通或对方不让直接下）" % type(e).__name__)
-            写启动日志(f"收图线程出错：{type(e).__name__}: {e}")
-        self.done.emit(结果)
-
-
-def 放生(线):
-    """窗口要关了而线程还在跑：让它脱离窗口自己活完，信号先断开，免得回不到界面而崩。"""
-    if 线 is None:
-        return None
-    线.停下()
-    for 信号 in (线.progress, 线.done):
-        try:
-            信号.disconnect()
-        except Exception:
-            pass          # 没连过就会抛，正常
-    try:
-        线.finished.disconnect()
-    except Exception:
-        pass
-    线.finished.connect(lambda: _放生的线程们.remove(线) if 线 in _放生的线程们 else None)
-    线.setParent(None)
-    _放生的线程们.append(线)
-    return None
-
-
-class 网上找图对话框(QDialog):
-    """干什么：像搜索引擎一样全网找 GIF——中文关键词直接搜百度图片 / 360 图片，
-            下到的动图列在下面，双击就贴上桌面；也可以粘链接收单张。
-    怎么用：设置 → 动态壁纸 → 「从网上找…」。上面一行粘链接收单张，下面搜索框直接打中文。
-    说明：搜到的图版权归原作者，自己用没问题；要商用请找明确可商用的来源。
-    网络不通或被限流只提示，不卡界面。"""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setWindowTitle("从网上找动态壁纸（GIF）")
-        self.resize(680, 500)
-        self.线程 = None
-        self.收线程 = None
-        self.选中路径 = ""
-        self.上次提示 = ""
-        布局 = QVBoxLayout(self)
-
-        说明 = QLabel("上面一行：粘链接收单张（网页上右键图片 →「复制图片地址」，粘进来点「收下这张」，粘网页链接也行）。\n"
-                      "下面搜索框：全网搜。直接打中文就行（极光 / 星空 / 猫 / 赛博城市），"
-                      "程序去百度图片、360 图片里找会动的 GIF，两家都没有再翻 GitHub；"
-                      "下到的图会列在下面，双击就贴上桌面。\n"
-                      "网上搜来的图版权归原作者，自己用没问题；要商用请找明确可商用的来源。")
-        说明.setWordWrap(True)
-        布局.addWidget(说明)
-
-        链接行 = QHBoxLayout()
-        self.链接框 = QLineEdit()
-        self.链接框.setPlaceholderText("粘动图链接：https://…/xxx.gif（粘网页链接也行，程序去里面找 gif）")
-        self.链接框.returnPressed.connect(lambda: self._收链接())  # 中文槽名必须 lambda 包
-        链接行.addWidget(self.链接框, 1)
-        self.收钮 = QPushButton("收下这张")
-        self.收钮.clicked.connect(lambda: self._收链接())  # 中文槽名必须 lambda 包
-        链接行.addWidget(self.收钮)
-        布局.addLayout(链接行)
-
-        行 = QHBoxLayout()
-        self.关键词框 = QLineEdit()
-        self.关键词框.setPlaceholderText("全网搜：极光 / 星空 / 猫 / 赛博城市…（中文直接打）")
-        self.关键词框.returnPressed.connect(lambda: self._搜())  # 中文槽名必须 lambda 包
-        行.addWidget(self.关键词框, 1)
-        self.搜钮 = QPushButton("全网搜")
-        self.搜钮.clicked.connect(lambda: self._搜())  # 中文槽名必须 lambda 包
-        行.addWidget(self.搜钮)
-        布局.addLayout(行)
-
-        self.列表 = QListWidget()
-        self.列表.setIconSize(QSize(96, 54))
-        self.列表.itemDoubleClicked.connect(lambda _项: self._用选中的())  # lambda 包一层
-        self.列表.itemSelectionChanged.connect(lambda: self._刷状态())  # 中文槽名 lambda 包
-        布局.addWidget(self.列表, 1)
-
-        self.状态 = QLabel("还没搜。打两个字就行，比如：极光、星空、猫。")
-        self.状态.setWordWrap(True)
-        布局.addWidget(self.状态)
-
-        底 = QHBoxLayout()
-        提示 = QLabel("网上搜来的图版权归原作者：自己用没问题，要商用请先看来源。")
-        提示.setWordWrap(True)
-        底.addWidget(提示, 1)
-        self.用钮 = QPushButton("用它当壁纸")
-        self.用钮.clicked.connect(lambda: self._用选中的())  # 中文槽名必须 lambda 包
-        self.用钮.setEnabled(False)
-        关钮 = QPushButton("关闭")
-        关钮.clicked.connect(self.reject)
-        底.addWidget(self.用钮)
-        底.addWidget(关钮)
-        布局.addLayout(底)
-
-    def _提示(self, 文本):
-        self.上次提示 = 文本
-        self.状态.setText(文本)
-
-    def _搜(self):
-        关键词 = self.关键词框.text().strip()
-        if not 关键词:
-            self.状态.setText("先填个关键词。")
-            return
-        if self.线程 is not None and self.线程.isRunning():
-            self.状态.setText("上一次还在下载，稍等一下。")
-            return
-        self.列表.clear()
-        self.用钮.setEnabled(False)
-        self.搜钮.setEnabled(False)
-        self.状态.setText("正在全网搜「%s」…（百度图片 → 360 图片 → GitHub）" % 关键词)
-        self.线程 = 找图线程(关键词, 取壁纸素材目录(), self)
-        self.线程.progress.connect(lambda 文本: self._提示(文本))
-        self.线程.done.connect(lambda 结果: self._搜完了(结果))
-        self.线程.start()
-
-    def _收链接(self):
-        网址 = self.链接框.text().strip()
-        if not 网址:
-            self.状态.setText("先把链接粘进来（网页上右键图片 →「复制图片地址」）。")
-            return
-        if self.收线程 is not None and self.收线程.isRunning():
-            self.状态.setText("上一张还在下，稍等一下。")
-            return
-        self.收钮.setEnabled(False)
-        self.状态.setText("正在收这张动图…")
-        self.收线程 = 收图线程(网址, 取壁纸素材目录(), self)
-        self.收线程.progress.connect(lambda 文本: self._提示(文本))
-        self.收线程.done.connect(lambda 结果: self._收完了(结果))
-        self.收线程.start()
-
-    def _收完了(self, 结果):
-        self.收钮.setEnabled(True)
-        if not 结果:
-            return
-        路径, 来源 = 结果
-        self._加进列表(路径, 来源)
-        self.链接框.clear()
-        self.列表.setCurrentRow(self.列表.count() - 1)
-        self.用钮.setEnabled(True)
-        self.状态.setText("收好了，双击这张就贴上桌面。")
-
-    def _加进列表(self, 路径, 来源):
-        for i in range(self.列表.count()):  # 同一张不重复列
-            if (self.列表.item(i).data(Qt.UserRole) or "") == 路径:
-                self.列表.setCurrentRow(i)
-                return
-        项 = QListWidgetItem("🖼 %s　（来自 %s）" % (os.path.basename(路径), 来源))
-        项.setData(Qt.UserRole, 路径)
-        项.setToolTip(路径)
-        try:
-            预览 = QPixmap(路径)          # GIF 取第一帧当缩略图，一眼能挑
-            if not 预览.isNull():
-                项.setIcon(QIcon(预览.scaled(96, 54, Qt.KeepAspectRatio,
-                                             Qt.SmoothTransformation)))
-        except Exception:
-            pass
-        self.列表.addItem(项)
-
-    def _搜完了(self, 结果):
-        self.搜钮.setEnabled(True)
-        self.列表.clear()  # 兜一层：万一上一次的结果还挂着，别让它混进来
-        for 路径, 仓库 in (结果 or []):
-            self._加进列表(路径, 仓库)
-        if self.列表.count():
-            self.列表.setCurrentRow(0)
-            self.用钮.setEnabled(True)
-            self.状态.setText("下到 %d 张，双击一张就能贴上桌面。" % self.列表.count())
-        else:
-            self.用钮.setEnabled(False)
-            self.状态.setText((self.上次提示 or "没搜到合格的动图。") +
-                              "　换个词再试，好搜的是：%s" % 动态壁纸模块.推荐词)
-
-    def _刷状态(self):
-        self.用钮.setEnabled(self.列表.currentItem() is not None)
-
-    def _用选中的(self):
-        项 = self.列表.currentItem()
-        if 项 is None:
-            self.状态.setText("先选中一张。")
-            return
-        self.选中路径 = 项.data(Qt.UserRole) or ""
-        if self.选中路径:
-            self.accept()
-
-    def reject(self):
-        self._收摊()
-        super().reject()
-
-    def accept(self):
-        self._收摊()
-        super().accept()
-
-    def _收摊(self):
-        """关窗前把还在跑的下载线程放生：硬等会卡住界面，直接销毁会让 Qt 崩。"""
-        self.线程 = 放生(self.线程)
-        self.收线程 = 放生(self.收线程)
-
-
 class 设置对话框(QDialog):
-    """收纳盒统一设置对话框：窗口大小 + 图标间距 + 外观 + 美化桌面 + 动态壁纸。
+    """收纳盒统一设置对话框：窗口大小 + 图标间距 + 外观 + 美化桌面。
     每改一个设置项点"应用"后立即生效，点"确定"则自动应用并关闭。"""
 
     def __init__(self, parent, 主窗):
@@ -2501,52 +2198,6 @@ class 设置对话框(QDialog):
         )
         布局.addWidget(self.桌面收纳勾选)
 
-        # ---------- 第 8 组：动态壁纸（GIF） ----------
-        组8 = QLabel("🌈 动态壁纸")
-        组8.setStyleSheet("font-weight: 600; margin-top: 8px;")
-        布局.addWidget(组8)
-
-        self.壁纸勾选 = QCheckBox("启用桌面动态壁纸（动图 / 视频贴在桌面图标底下，不动系统壁纸设置）")
-        self.壁纸勾选.setToolTip(
-            "打开后：一张会动的 GIF 或一段视频铺在桌面最底下，图标照常点、照常拖，只是背景动起来了。\n"
-            "视频静音循环播放（mp4 / webm / mkv / mov / avi 都行），解码器随包带着，不用另装。\n"
-            "它不改注册表、不改系统壁纸，出事自动摘掉，桌面不会崩。\n"
-            "全屏打游戏 / 放映 PPT 时会自动歇着不占显卡（可以下面单独关）。"
-        )
-        # 注意：槽名必须 ASCII，一律 lambda 包一层
-        self.壁纸勾选.stateChanged.connect(lambda _状态: self._壁纸设置变了())
-        布局.addWidget(self.壁纸勾选)
-
-        素材行 = QHBoxLayout()
-        素材行.addWidget(QLabel("素材："))
-        self.壁纸选择 = QComboBox()
-        self.壁纸选择.setToolTip("这里列的是随包发的动图 + 你自己下载/存进来的动图、视频\n"
-                               "选中哪张就立刻换上；盒子里右键 GIF / 视频图标也能「设为动态壁纸」")
-        self.壁纸选择.currentIndexChanged.connect(lambda _序: self._壁纸设置变了())
-        素材行.addWidget(self.壁纸选择, 1)
-        网上钮 = QPushButton("从网上找…")
-        网上钮.setToolTip("输入中文关键词，全网搜 GIF 动图（百度图片、360 图片，搜不到再翻 GitHub），\n"
-                          "下到的会出现在上面那个下拉里；也能直接粘图片链接收单张。\n"
-                          "网上搜来的图版权归原作者：自用没问题，要商用请先看来源。")
-        网上钮.clicked.connect(lambda: self._从网上找())  # 中文槽名必须 lambda 包
-        素材行.addWidget(网上钮)
-        本地钮 = QPushButton("选本地动图/视频…")
-        本地钮.setToolTip("从电脑上挑一张 GIF 或一段视频当壁纸\n"
-                        "（mp4 / webm / mkv / mov / avi 都行，会复制一份进素材目录，原文件不动）")
-        本地钮.clicked.connect(lambda: self._选本地gif())  # 中文槽名必须 lambda 包
-        素材行.addWidget(本地钮)
-        布局.addLayout(素材行)
-
-        self.壁纸暂停勾选 = QCheckBox("全屏游戏 / 放映时自动暂停壁纸（推荐开着，省显卡不抢帧数）")
-        self.壁纸暂停勾选.setToolTip("程序检测到有全屏程序或放映在最前面，就把壁纸（动图/视频）停下来，退出全屏自动接着放。")
-        self.壁纸暂停勾选.stateChanged.connect(lambda _状态: self._壁纸设置变了())
-        布局.addWidget(self.壁纸暂停勾选)
-
-        self._刷新壁纸素材列表()
-        self.壁纸勾选.setChecked(bool(配置.get("壁纸开启", False)))
-        self.壁纸暂停勾选.setChecked(bool(配置.get("壁纸全屏暂停", True)))
-        self._壁纸控件可用性()
-
         # ---------- 按钮行 ----------
         布局.addStretch(1)
         行 = QHBoxLayout()
@@ -2582,80 +2233,6 @@ class 设置对话框(QDialog):
                 if 页._当前列数() != 页._上次列数:
                     页.重建网格()
         保存配置()
-
-    def _壁纸素材们(self):
-        """能选的动图/视频清单：引擎在就交给它（带大小筛选），引擎没起来就自己扫目录。"""
-        主窗 = self.主窗
-        if 主窗 is not None and getattr(主窗, "壁纸", None) is not None:
-            return 主窗.壁纸.列素材()
-        出 = []
-        见过的 = set()
-        for 目录 in (取壁纸素材目录(), 内置壁纸目录):
-            if not os.path.isdir(目录):
-                continue
-            for 名 in sorted(os.listdir(目录)):
-                if 动态壁纸模块.是壁纸素材(名) and 名 not in 见过的:
-                    见过的.add(名)
-                    出.append(os.path.join(目录, 名))
-        return 出
-
-    def _刷新壁纸素材列表(self, 想选=""):
-        """重填下拉框；刷完尽量保持他原来选的那张还在原位。"""
-        原选中 = self.壁纸选择.currentData() if self.壁纸选择.count() else ""
-        self.壁纸选择.blockSignals(True)  # 填充过程别触发"换图"
-        self.壁纸选择.clear()
-        for 路径 in self._壁纸素材们():
-            名 = os.path.splitext(os.path.basename(路径))[0]
-            self.壁纸选择.addItem(名, 路径)
-        目标 = 想选 or 原选中 or 配置.get("壁纸文件", "")
-        序 = self.壁纸选择.findData(目标) if 目标 else -1
-        if 序 < 0:
-            序 = 0 if self.壁纸选择.count() else -1
-        self.壁纸选择.setCurrentIndex(序)
-        self.壁纸选择.blockSignals(False)
-
-    def _壁纸控件可用性(self):
-        有素材 = self.壁纸选择.count() > 0
-        self.壁纸勾选.setEnabled(有素材)
-        self.壁纸选择.setEnabled(有素材 and self.壁纸勾选.isChecked())
-        if not 有素材:
-            self.壁纸勾选.setText("启用桌面动态壁纸（素材目录里还没有动图或视频，先去网上找一张）")
-
-    def _壁纸设置变了(self):
-        """勾选 / 换图 / 暂停开关一动就立刻上墙，不用等他点应用。"""
-        配置["壁纸开启"] = self.壁纸勾选.isChecked() and self.壁纸选择.count() > 0
-        配置["壁纸全屏暂停"] = self.壁纸暂停勾选.isChecked()
-        选中 = self.壁纸选择.currentData() or ""
-        if 选中:
-            配置["壁纸文件"] = 选中
-        主窗 = self.主窗
-        if 主窗 is not None and getattr(主窗, "壁纸", None) is not None:
-            主窗.壁纸.设全屏暂停(配置["壁纸全屏暂停"])
-        self._壁纸控件可用性()
-        if 主窗 is not None:
-            主窗.按配置应用壁纸()
-        保存配置()
-
-    def _从网上找(self):
-        窗 = 网上找图对话框(self)
-        窗.exec_()
-        self._刷新壁纸素材列表(窗.选中路径)
-        self._壁纸控件可用性()
-        if 窗.选中路径:
-            self.壁纸勾选.setChecked(True)
-            self._壁纸设置变了()
-
-    def _选本地gif(self):
-        路径, _ = QFileDialog.getOpenFileName(
-            self, "选一张 GIF 动图或一段视频", 获取桌面路径(),
-            "动图 / 视频 (*.gif *.mp4 *.webm *.mkv *.mov *.m4v *.avi *.wmv);;GIF 动图 (*.gif);;所有文件 (*.*)")
-        if not 路径 or not 动态壁纸模块.是壁纸素材(路径):
-            return
-        存好 = 存进壁纸素材(路径)
-        self._刷新壁纸素材列表(存好)
-        self._壁纸控件可用性()
-        self.壁纸勾选.setChecked(True)
-        self._壁纸设置变了()
 
     def _apply_all(self):
         """把窗口大小、图标间距、开机自启都写进配置并立即生效。"""
@@ -2717,10 +2294,6 @@ class 设置对话框(QDialog):
         self.主题选择.setCurrentText("深色")
         # 美化桌面默认关（动他桌面的东西，必须他自己打开）
         self.桌面收纳勾选.setChecked(False)
-        # 动态壁纸默认关（会一直占一层的显示资源，让他自己决定开不开）；
-        # 只关开关，已经下载好的素材一张都不删。
-        self.壁纸勾选.setChecked(False)
-        self.壁纸暂停勾选.setChecked(True)
         self._apply_all()
 
 
@@ -2767,27 +2340,13 @@ class 系统托盘(QSystemTrayIcon):
         self.主窗._show_settings()
 
     def show_about(self):
-        """托盘菜单点"关于此插件…"：弹版本信息 + 开发者 + 功能列表 + 感谢话术。
+        """托盘菜单点"关于此插件…"：只显示程序名、版本、开发者和联系邮箱。
         注意：about 的第一个参数必须是 QWidget 或 None——之前传托盘对象
         （QSystemTrayIcon 不是窗口）导致点击后静默失败什么都不弹。"""
         QMessageBox.about(None, "关于 桌面收纳盒",
             f"<b>桌面收纳盒</b><br>版本：{版本}<br>"
             "开发者：Lexinm-Code（GitHub）<br>"
-            "联系邮箱：326495489@qq.com"
-            "<hr>"
-            "· 双击桌面空白处 / 托盘图标唤出，鼠标移开自动隐藏<br>"
-            "· 左边一列分类：全部 / 文档 / 图片 / 视频 / 音乐 / 软件 / 压缩包 / 其他，"
-            "点最上面的「＋ 新建」可以加自己的分类，拖入自动归类<br>"
-            "· 「全部」页总览所有图标；支持拖拽排序、右键打开位置 / 删除（进回收站）<br>"
-            "· 边缘唤出：你把窗口贴到哪条屏幕边，就只认哪条边；游戏全屏时自动安静<br>"
-            "· 搜索过滤、图片缩略图、悬停详情<br>"
-            "· 设置里图标间距改成滑杆，拖一下就实时变<br>"
-            "· 桌面自动收纳：桌面上出现新文件自动搬进盒子对应分类，桌面再也不乱<br>"
-            "· 动态壁纸：GIF 动图或视频（mp4/webm/mkv 等）贴在桌面图标底下，静音循环，不改系统壁纸，全屏自动暂停<br>"
-            "· 五套皮肤、音效提示、图钉固定、开机自启"
-            "<hr>"
-            "感谢你选择桌面收纳盒，愿它让你的桌面从此整洁有序、图标随手可寻。<br>"
-            "如有任何建议，欢迎给我发邮件，或到 GitHub 上给我留言，让它变得更好。")
+            "联系邮箱：326495489@qq.com")
 
     def show_support(self):
         """托盘菜单点"赞助开发…"：弹一个对话框展示微信/支付宝收款码图片。
@@ -3111,23 +2670,6 @@ def main():
     主窗 = 收纳盒窗口()
     托盘 = 系统托盘(主窗)
     主窗.托盘 = 托盘  # 桌面自动收纳收完东西要在托盘冒个泡
-
-    # 动态壁纸（GIF）：素材先入库 → 建引擎 → 照配置决定贴不贴。
-    # 整段包在 try 里：壁纸那一层出任何岔子都不能拖累收纳盒本体启动。
-    try:
-        导入内置壁纸素材()
-        主窗.壁纸 = 动态壁纸模块.壁纸管理器(
-            [取壁纸素材目录(), 内置壁纸目录],
-            状态变化=lambda 文本: 托盘气泡(托盘, 文本),
-            允许全屏暂停=bool(配置.get("壁纸全屏暂停", True)),
-        )
-        主窗.按配置应用壁纸()
-        写启动日志("动态壁纸引擎就绪：%s" % (
-            ("已贴上 " + os.path.basename(主窗.壁纸.当前)) if 主窗.壁纸.在运行() else "未开启"))
-    except Exception as e:
-        主窗.壁纸 = None
-        写启动日志("动态壁纸初始化失败（收纳盒其余功能不受影响）：%s: %s"
-                 % (type(e).__name__, e))
     写启动日志("主窗口和托盘图标创建完成")
 
     # 全局鼠标钩子：双击桌面空白处唤出（回调经信号转回主线程）
@@ -3150,11 +2692,6 @@ def main():
     def _on_quit():  # 退出清理
         try:
             钩子.stop()
-        except Exception:
-            pass
-        try:
-            if 主窗.壁纸 is not None:
-                主窗.壁纸.停下()  # 摘掉动图那一层，退出时别在桌面留个空窗
         except Exception:
             pass
         释放单实例锁()  # 抹掉自己的锁，下次启动才不会被误判"已在运行"
