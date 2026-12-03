@@ -10,7 +10,7 @@ import sys
 import subprocess
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-sys.path.insert(0, r"D:\zuomianshouna")
+sys.path.insert(0, r"D:\zuomianshouna\源码")
 
 import 收纳盒
 
