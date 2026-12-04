@@ -2185,6 +2185,7 @@ class 设置对话框(QDialog):
         self.主题选择.addItems(list(主题配色.keys()))
         self.主题选择.setCurrentText(str(配置.get("主题", "深色")))
         self.主题选择.setToolTip("五套配色：深色 / 浅色 / 玻璃 / 青墨 / 暖沙，切换立即生效")
+        self.主题选择.currentTextChanged.connect(lambda 名称: self._主题变了(名称))
         主题行.addWidget(self.主题选择)
         主题行.addStretch()
         布局.addLayout(主题行)
@@ -2245,6 +2246,14 @@ class 设置对话框(QDialog):
                 # 间距变了，一行能放几个也可能变；只有真变了才重排（避免抖动）
                 if 页._当前列数() != 页._上次列数:
                     页.重建网格()
+        保存配置()
+
+    def _主题变了(self, 名称):
+        """下拉框选中即换肤并写盘，避免只改界面没保存、重启后回到旧皮肤。"""
+        if not 名称:
+            return
+        配置["主题"] = 名称
+        QApplication.instance().setStyleSheet(取样式表())
         保存配置()
 
     def _apply_all(self):
@@ -2653,7 +2662,6 @@ def main():
     写启动日志("Qt 主程序对象创建完成")
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(生成程序图标())
-    app.setStyleSheet(取样式表())
 
     # 防止重复启动：看锁文件里记的进程号还活着没（详见"抢单实例锁"）
     if not 抢单实例锁():
@@ -2665,6 +2673,9 @@ def main():
 
     首次 = not os.path.exists(配置文件)
     加载配置()
+    # 必须在加载配置之后再套样式表：否则启动时用的是空配置的默认深色，
+    # 读回来的主题（浅色/玻璃/青墨/暖沙）不会生效，看起来像"重启后皮肤丢了"
+    app.setStyleSheet(取样式表())
 
     # 开机自启项自修复：注册表里存在自启项时，每次启动都按当前真实路径重写一遍。
     # 1) 旧版命令是 "cmd.exe /c start bat"，开机必闪黑窗口——在这里顺手洗掉；
