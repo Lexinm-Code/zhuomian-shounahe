@@ -16,7 +16,7 @@ import 收纳盒
 
 桌面 = os.path.join(os.environ["USERPROFILE"], "Desktop")
 主快捷方式 = os.path.join(桌面, "桌面收纳盒.lnk")
-期望 = r"D:\zuomianshouna\发布\桌面收纳盒-v1.0.11-用户版"
+期望 = r"D:\zuomianshouna\发布\桌面收纳盒-v1.0.12-用户版"
 菜单项 = "⚙ 打开程序所在安装目录"
 
 失败 = 0

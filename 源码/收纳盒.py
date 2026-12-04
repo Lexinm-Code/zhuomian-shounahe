@@ -90,7 +90,7 @@ if getattr(sys, 'frozen', False):
 else:
     程序目录 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 开发时：项目根
 数据目录 = os.path.join(程序目录, "收纳盒数据")
-版本 = "1.0.11"  # 托盘"关于"对话框显示用
+版本 = "1.0.12"  # 托盘"关于"对话框显示用
 
 
 def 资源路径(文件名):
