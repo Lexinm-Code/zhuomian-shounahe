@@ -1,4 +1,4 @@
-# Desktop Organizer v1.0.12
+# 桌面收纳盒 v1.0.12 功能清单
 
 A floating desktop icon box for Windows. Double-click the desktop, the box pops up, drop your icons in.
 
