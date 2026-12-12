@@ -1,4 +1,4 @@
-# ==================== Python ====================
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -8,13 +8,12 @@ dist/
 build/
 .eggs/
 
-# ==================== 本地运行时文件 ====================
-启动日志.txt
+# Local runtime files
 *.log
 *.tmp
 *.bak
 
-# ==================== IDE ====================
+# IDE
 .idea/
 .vscode/
 *.swp
@@ -22,34 +21,31 @@ build/
 .project
 .pydevproject
 
-# ==================== 系统文件 ====================
+# OS files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# ==================== 打包产物 ====================
+# Packaging
 *.spec
 .venv/
 venv/
 env/
 
-# ==================== 项目运行时数据 ====================
-# 收纳盒数据里存的是用户自己收纳的图标和配置
-# 这些不应该被提交到 GitHub（每个人的桌面图标不一样）
-收纳盒数据/
+# Runtime data: local icons and config, machine specific
+data/
 
-# ==================== 发布目录（不推 GitHub）====================
-发布/
+# Release builds, not pushed
+release/
 
-# ==================== 本地备份文件（不推 GitHub）====================
-# 每次改动前留的旧版快照，只在本机用
-收纳盒.py.v*备份
+# Local backups
+*.py.v*backup
 
-# ==================== 与本项目无关的本机小工具 ====================
-工具/向日葵虚拟屏-*.bat
+# Machine-specific helper scripts
+tools/sunlogin-virtual-display-*.bat
 
-# ==================== 开发日志（只留本机，不推 GitHub）====================
-文档/开发日志.md
+# Dev log, local only
+docs/devlog.md
 
-# ==================== 截图/临时目录 ====================
+# Screenshots and temp files
 .screenshots/

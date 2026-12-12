@@ -1,28 +1,48 @@
-# 桌面收纳盒 v1.0.12 功能清单
+# Desktop Organizer v1.0.12
 
-| 功能 | 说明 |
+A floating desktop icon box for Windows. Double-click the desktop, the box pops up, drop your icons in.
+
+| Feature | Description |
 |---|---|
-| 🎯 双击桌面唤出 | 全局鼠标钩子，双击桌面空白处（不是图标）就弹出来 |
-| ⚡ 边缘唤出 | 把窗口贴到哪条屏幕边，就只认哪条边；游戏全屏时自动安静 |
-| 🖱️ 自动隐藏 | 鼠标移开窗口后自动收起 |
-| 📌 固定窗口 | 标题栏图钉按钮，固定后常显方便拖图标 |
-| 🗂️ 一列分类导航 | 左边一列：全部 / 文档 / 图片 / 视频 / 音乐 / 软件 / 压缩包 / 其他，最上面「＋ 新建」随时加自己的分类 |
-| 🌐 「全部」总览页 | 一个页面看完所有分类的图标，拖进来自动按类型分拣 |
-| 🤖 按类型自动归类 | 拖入文件按后缀进已存在分类，绝不擅自新建分类 |
-| 🔍 搜索过滤 | 顶部搜索框输入关键字，即时过滤图标 |
-| 🖼️ 图片缩略图 | 图片文件直接显示真实内容，系统图标统一规格化大小 |
-| 💬 悬停详情 | 鼠标停在图标上显示文件信息 |
-| ↕️ 拖拽排序 | 图标之间拖动换位，落在空白处挪到末尾 |
-| 🧲 拖入收纳 | 从桌面拖进来会从桌面消失（实际移动文件），右键可恢复原位 |
-| 🗑️ 右键删除 | 删除图标进回收站，反手就能恢复 |
-| 📐 八方向缩放 | 窗口边缘/四角都能拖，尺寸自动记忆 |
-| 🖱️ 标题栏拖动 | 整个窗口任何空白处按住都能拖走 |
-| 🎨 五套皮肤 | 深色 / 浅色 / 玻璃 / 青墨 / 暖沙 一键切换 |
-| 📏 间距滑杆 | 设置里拖一下就改图标疏密（0～30 像素），拖动过程中实时生效 |
-| 🧹 桌面自动收纳 | 开关一开，桌面上散落的文件自动搬进盒子并按类型归类；不碰文件夹、不碰收纳盒自己的启动图标 |
-| 🔊 音效提示 | 单击/双击/拖入等交互音效，可关 |
-| ⚙️ 设置对话框 | 托盘菜单或标题栏⚙️按钮打开，可改窗口大小/间距滑杆/配色/开机自启/桌面自动收纳 |
-| 🖥️ 右键菜单 | 图标上右键：打开 / 打开所在位置 / 打开程序所在安装目录 / 查看属性 / 恢复原位 / 删除 |
-| 🚀 开机自启 | 设置里勾上，注册表 HKCU\Run 写入，不用管理员权限 |
-| ℹ️ 关于此插件 | 托盘菜单查看版本信息与联系方式 |
-| ☕ 赞助入口 | 托盘菜单或标题栏☕按钮，支持微信/支付宝 |
+| 🎯 Double-click desktop to show | Global mouse hook. Double-click any empty desktop area (not an icon) to open the box |
+| ⚡ Edge activation | Stick the window to a screen edge and only that edge triggers it. Stays quiet in fullscreen games |
+| 🖱️ Auto hide | The box hides itself after the mouse leaves |
+| 📌 Pin window | Pin button in the title bar keeps the box visible while dragging icons |
+| 🗂️ Single-column categories | All / Documents / Images / Videos / Music / Software / Archives / Others. Create your own from the "+ New" entry |
+| 🌐 "All" overview | See every category on one page. Dropped files are sorted automatically |
+| 🤖 Auto classify by type | Dropped files go into an existing category by extension. No categories are created silently |
+| 🔍 Search filter | Type in the search box to filter icons instantly |
+| 🖼️ Image thumbnails | Image files show their real content. System icons are normalized to the same size |
+| 💬 Hover details | Hover an icon to see file information |
+| ↕️ Drag to reorder | Drag icons to reorder them. Drop on empty space to move to the end |
+| 🧲 Drop to collect | Icons dragged in from the desktop disappear from it (the file is moved). Restore with the right-click menu |
+| 🗑️ Right-click delete | Deletes go to the recycle bin and can be restored |
+| 📐 8-way resize | Drag any edge or corner. Size is remembered |
+| 🖱️ Drag anywhere | Hold any empty area of the window to move it |
+| 🎨 Five themes | Dark / Light / Glass / Celadon / Warm Sand |
+| 📏 Spacing slider | Adjust icon spacing (0-30 px) in settings with live preview |
+| 🧹 Desktop auto-collect | When enabled, loose desktop files are moved into the box and sorted by type. Folders and the launcher itself are never touched |
+| 🔊 Sound feedback | Click / double-click / drop sounds, can be turned off |
+| ⚙️ Settings dialog | Open from the tray menu or the gear button. Window size, spacing, theme, autostart, auto-collect |
+| 🖥️ Context menu | Open / Open file location / Open install folder / Properties / Restore position / Delete |
+| 🚀 Autostart | Registry `HKCU\Run`, no admin rights required |
+| ℹ️ About | Version info and contact from the tray menu |
+| ☕ Support | WeChat / Alipay from the tray menu or the coffee button |
+
+## Run from source
+
+```bat
+start.bat
+```
+
+Requires Python 3 with PySide6 (or PyQt6, depending on your environment).
+
+## Build
+
+```bat
+pyinstaller --noconsole --icon assets/icons/app.ico src/desk_organizer.py
+```
+
+## License
+
+GPL-3.0
