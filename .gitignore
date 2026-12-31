@@ -38,6 +38,9 @@ data/
 # Release builds, not pushed
 release/
 
+# Local build / run folder next to the sources, not pushed
+发布/
+
 # Local backups
 *.py.v*backup
 

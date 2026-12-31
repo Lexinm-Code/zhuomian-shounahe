@@ -1,48 +1,76 @@
-# 桌面收纳盒 v1.0.12 功能清单
+# 桌面收纳盒 v1.0.12
 
-A floating desktop icon box for Windows. Double-click the desktop, the box pops up, drop your icons in.
+双击桌面弹出的图标收纳盒：把桌面图标拖进盒子里，桌面就干净了。
 
-| Feature | Description |
+A floating icon box for the Windows desktop. Double-click an empty spot on the desktop, the box pops up, drop your icons in.
+
+![预览](assets/icons/app_preview.png)
+
+## 功能
+
+| 功能 | 说明 |
 |---|---|
-| 🎯 Double-click desktop to show | Global mouse hook. Double-click any empty desktop area (not an icon) to open the box |
-| ⚡ Edge activation | Stick the window to a screen edge and only that edge triggers it. Stays quiet in fullscreen games |
-| 🖱️ Auto hide | The box hides itself after the mouse leaves |
-| 📌 Pin window | Pin button in the title bar keeps the box visible while dragging icons |
-| 🗂️ Single-column categories | All / Documents / Images / Videos / Music / Software / Archives / Others. Create your own from the "+ New" entry |
-| 🌐 "All" overview | See every category on one page. Dropped files are sorted automatically |
-| 🤖 Auto classify by type | Dropped files go into an existing category by extension. No categories are created silently |
-| 🔍 Search filter | Type in the search box to filter icons instantly |
-| 🖼️ Image thumbnails | Image files show their real content. System icons are normalized to the same size |
-| 💬 Hover details | Hover an icon to see file information |
-| ↕️ Drag to reorder | Drag icons to reorder them. Drop on empty space to move to the end |
-| 🧲 Drop to collect | Icons dragged in from the desktop disappear from it (the file is moved). Restore with the right-click menu |
-| 🗑️ Right-click delete | Deletes go to the recycle bin and can be restored |
-| 📐 8-way resize | Drag any edge or corner. Size is remembered |
-| 🖱️ Drag anywhere | Hold any empty area of the window to move it |
-| 🎨 Five themes | Dark / Light / Glass / Celadon / Warm Sand |
-| 📏 Spacing slider | Adjust icon spacing (0-30 px) in settings with live preview |
-| 🧹 Desktop auto-collect | When enabled, loose desktop files are moved into the box and sorted by type. Folders and the launcher itself are never touched |
-| 🔊 Sound feedback | Click / double-click / drop sounds, can be turned off |
-| ⚙️ Settings dialog | Open from the tray menu or the gear button. Window size, spacing, theme, autostart, auto-collect |
-| 🖥️ Context menu | Open / Open file location / Open install folder / Properties / Restore position / Delete |
-| 🚀 Autostart | Registry `HKCU\Run`, no admin rights required |
-| ℹ️ About | Version info and contact from the tray menu |
-| ☕ Support | WeChat / Alipay from the tray menu or the coffee button |
+| 🎯 双击桌面弹出 | 全局鼠标钩子。双击桌面空白处（不是点图标）弹出盒子 |
+| ⚡ 边缘唤出 | 贴到屏幕某一边后，只有那一边能触发；全屏游戏里保持安静 |
+| 🖱️ 自动隐藏 | 鼠标离开后盒子自动收起 |
+| 📌 固定窗口 | 标题栏的固定按钮让窗口常驻，拖动图标时不会消失 |
+| 🗂️ 单列分类 | 全部 / 文档 / 图片 / 视频 / 音乐 / 软件 / 压缩包 / 其他，也可从「+ 新建」自建分类 |
+| 🌐 「全部」总览 | 一页看全所有分类，拖进来的文件自动归类 |
+| 🤖 按类型自动归类 | 拖入的文件按扩展名进入已有分类，不会悄悄新建分类 |
+| 🔍 搜索过滤 | 在搜索框输入即时过滤图标 |
+| 🖼️ 图片缩略图 | 图片文件显示真实内容，系统图标统一成同一尺寸 |
+| 💬 悬停信息 | 悬停图标查看文件信息 |
+| ↕️ 拖动排序 | 拖图标调整顺序，拖到空白处移到末尾 |
+| 🧲 拖入收纳 | 从桌面拖入的图标会从桌面消失（文件被移动），右键可还原 |
+| 🗑️ 右键删除 | 删除进回收站，可以还原 |
+| 📐 八向缩放 | 拖任意边角改变窗口大小，尺寸会被记住 |
+| 🖱️ 任意处拖动 | 按住窗口空白处即可移动窗口 |
+| 🎨 五套配色 | 深色 / 浅色 / 玻璃 / 青墨 / 暖沙 |
+| 📏 间距滑杆 | 设置里拖动滑杆调整图标间距（0–30 px），实时预览 |
+| 🧹 桌面自动收纳 | 开启后桌面散落的文件自动搬进盒子并按类型归类；文件夹和启动器本身永远不碰 |
+| 🔊 音效反馈 | 单击 / 双击 / 拖入音效，可以关掉 |
+| ⚙️ 设置对话框 | 托盘菜单或齿轮按钮打开：窗口尺寸、间距、配色、开机自启、自动收纳 |
+| 🖥️ 右键菜单 | 打开 / 打开文件所在位置 / 打开程序所在安装目录 / 属性 / 还原位置 / 删除 |
+| 🚀 开机自启 | 写注册表 `HKCU\Run`，不需要管理员权限 |
+| ℹ️ 关于 | 托盘菜单查看版本与联系方式 |
+| ☕ 支持作者 | 托盘菜单或咖啡按钮，微信 / 支付宝 |
 
-## Run from source
+## 目录结构
+
+```
+桌面收纳盒/
+├─ src/              源码
+│  ├─ desk_organizer.py    主程序（窗口、分类、设置、托盘）
+│  └─ desktop_hook.py      桌面双击钩子
+├─ assets/           图标（app.ico / 预览图）与收款码
+├─ docs/             CHANGELOG.md 更新日志
+├─ tools/            本机辅助脚本与临时验收脚本
+├─ data/             运行数据（配置.json、音效），首次运行自动生成
+├─ release/          打包产物
+├─ start.bat         从源码直接启动
+└─ README.md
+```
+
+`data/`、`release/` 都是本机数据，已在 `.gitignore` 里排除，不随仓库走。运行数据放在程序所在目录的 `data/`；老版本留下的 `收纳盒数据/` 会在首次启动时自动改名为 `data/`。
+
+## 从源码运行
 
 ```bat
 start.bat
 ```
 
-Requires Python 3 with PySide6 (or PyQt6, depending on your environment).
+需要 Python 3 和 PyQt5、pywin32（Windows 环境）。
 
-## Build
+## 打包
 
 ```bat
-pyinstaller --noconsole --icon assets/icons/app.ico src/desk_organizer.py
+pyinstaller --noconsole --name 桌面收纳盒 --icon assets/icons/app.ico --add-data "assets;assets" src/desk_organizer.py
 ```
 
-## License
+## 更新日志
+
+见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
+
+## 许可证
 
 GPL-3.0
