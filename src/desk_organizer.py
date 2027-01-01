@@ -238,8 +238,11 @@ DEFAULT_SPACING = 6
 # largest spacing the slider allows (beyond that it looks empty, 30 is already very sparse)
 MAX_SPACING = 30
 # fixed size of an icon button (the button of an icon inside the box)
-ICON_BUTTON_WIDTH = 62
-ICON_BUTTON_HEIGHT = 68
+ICON_BUTTON_WIDTH = 68
+ICON_BUTTON_HEIGHT = 76
+# the drawing size of the icon on the button and how many lines its name may use before the ellipsis
+ICON_IMAGE_SIZE = 36
+ICON_LABEL_LINES = 2
 
 CONFIG = {}
 
@@ -799,6 +802,63 @@ def get_display_icon(path):
 
 # ---------------- The icon button inside the box ----------------
 
+def _wrap_icon_name_once(text, metrics, width, max_lines):
+    """One greedy pass: fill line by line; returns (lines, truncated)"""
+    ellipsis = "…"
+    lines, buf, buf_w, idx = [], "", 0.0, 0
+    while idx < len(text):
+        ch = text[idx]
+        w = metrics.horizontalAdvance(ch)
+        if buf and buf_w + w > width:
+            if len(lines) == max_lines - 1:
+                break  # the last allowed line is already full: the rest becomes the ellipsis below
+            cut = buf.rfind(" ")
+            if cut > 0:
+                lines.append(buf[:cut])   # break on the space, the word continues on the next line
+                buf = buf[cut + 1:]
+            else:
+                lines.append(buf)
+                buf = ""
+            buf_w = metrics.horizontalAdvance(buf)
+            continue
+        buf += ch
+        buf_w += w
+        idx += 1
+    else:
+        lines.append(buf)
+        return lines, False
+    # too long for the allowed lines: keep as much as fits next to the ellipsis
+    avail = width - metrics.horizontalAdvance(ellipsis)
+    tail = buf
+    while tail and metrics.horizontalAdvance(tail) > avail:
+        tail = tail[:-1]
+    lines.append(tail.rstrip() + ellipsis)
+    return lines, True
+
+
+def wrap_icon_name(text, metrics, width, max_lines=ICON_LABEL_LINES):
+    """Wrap an icon name into at most max_lines lines of the given pixel width.
+        Chinese breaks anywhere, English prefers the last space so a word stays whole;
+        whatever does not fit ends with an ellipsis on the last line instead of being cut away.
+        When the whole name fits, the lines are balanced: seven characters do not leave one lonely
+        character on the second line."""
+    text = str(text or "").strip()
+    if not text:
+        return [""]
+    lines, truncated = _wrap_icon_name_once(text, metrics, width, max_lines)
+    if truncated or len(lines) < 2:
+        return lines
+    # all of it fits: try a narrower wrap width and keep the narrowest one that still needs the same
+    # number of lines, which splits the name more evenly between them
+    balanced = lines
+    for shrink in range(1, width):
+        trial, trial_truncated = _wrap_icon_name_once(text, metrics, width - shrink, max_lines)
+        if trial_truncated or len(trial) != len(lines):
+            break
+        balanced = trial
+    return balanced
+
+
 class BoxIcon(QToolButton):
     def __init__(self, main_window, page, entry, category=None):
         super().__init__()
@@ -809,11 +869,12 @@ class BoxIcon(QToolButton):
         # all need the real category of the entry, so every icon remembers its own
         self.owner = category or page.category
         self.setObjectName("盒内图标")
-        self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        self.setIconSize(QSize(36, 36))
+        # the button is painted by paintEvent itself (icon on top, name wrapped below), so the style
+        # must not draw a text label: the full name is only kept for the tooltip and accessibility
+        self.setIconSize(QSize(ICON_IMAGE_SIZE, ICON_IMAGE_SIZE))
         self.setFixedSize(QSize(ICON_BUTTON_WIDTH, ICON_BUTTON_HEIGHT))
         name = entry["名称"]
-        self.setText(name if len(name) <= 8 else name[:7] + "…")
+        self.setText(name)
         self.setToolTip(name)
         self._details_built = False  # hover details are built lazily: file info is only read on the first hover
         self.setIcon(get_display_icon(self.abs_path()))
@@ -821,6 +882,38 @@ class BoxIcon(QToolButton):
         self.setAcceptDrops(True)  # the icon accepts drops itself: dropping onto another icon reorders
         self._press_pos = None
         self._click_sound_timer = None  # deferred click sound timer, dropped as soon as the gesture turns out to be a double click or a drag
+
+    def paintEvent(self, event):
+        """Draw the icon button here instead of letting the style draw a single line of text:
+            the icon sits on top, the name below is wrapped over up to two lines and only then elided,
+            so a long program name stays readable instead of turning into seven characters plus an ellipsis."""
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.TextAntialiasing, True)
+        rect = self.rect()
+        # hover / pressed background comes from the same theme colors the stylesheet would use
+        if self.underMouse() or self.isDown():
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(theme_color("图标悬停"))
+            painter.drawRoundedRect(rect.adjusted(0, 0, -1, -1), 8, 8)
+        size = self.iconSize()
+        metrics = self.fontMetrics()
+        # the icon sits on top and is positioned as if every name used all allowed lines, so icons of
+        # one-line and two-line names stay on the same height inside the grid
+        block = size.height() + 2 + ICON_LABEL_LINES * metrics.height()
+        icon_y = max(2, (rect.height() - block) // 2)
+        ratio = self.devicePixelRatioF()
+        # ask for devicePixelRatio sized pixels so the icon stays sharp on a HiDPI screen
+        pixmap = self.icon().pixmap(QSize(int(size.width() * ratio), int(size.height() * ratio)))
+        pixmap.setDevicePixelRatio(ratio)
+        icon_x = (rect.width() - size.width()) // 2
+        painter.drawPixmap(icon_x, icon_y, pixmap)
+        width = rect.width() - 6
+        top = icon_y + size.height() + 2
+        painter.setPen(theme_color("图标文字"))
+        for i, line in enumerate(wrap_icon_name(self.text(), metrics, width)):
+            painter.drawText(QRect(3, top + i * metrics.height(), width, metrics.height()),
+                             Qt.AlignHCenter | Qt.AlignTop, line)
 
     def abs_path(self):
         return os.path.join(DATA_DIR, self.owner["名称"], self.entry["文件"])
@@ -838,6 +931,7 @@ class BoxIcon(QToolButton):
 
     def enterEvent(self, event):
         """Mouse hovers the icon: play the feedback sound; the first hover upgrades the tooltip to a file details card"""
+        self.update()  # repaint for the hover background drawn by paintEvent
         play_hover_sound()
         if not self._details_built:
             self._details_built = True
@@ -846,6 +940,11 @@ class BoxIcon(QToolButton):
             except Exception:
                 pass
         super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        """Mouse left the icon: drop the hover background drawn by paintEvent"""
+        self.update()
+        super().leaveEvent(event)
 
     def _build_details(self):
         """Hover details: name / size / modified time / shortcut target / original location.
@@ -2566,6 +2665,31 @@ THEME_COLORS = {
         "对话框按钮": "#eadfce", "分隔线": "rgba(150,110,60,26)", "反白": "#ffffff",
     },
 }
+
+
+def parse_style_color(text, fallback):
+    """Turn the color strings used inside STYLE_TEMPLATE (#rrggbb / rgb(r,g,b) / rgba(r,g,b,a)) into a QColor,
+        so widgets that paint themselves keep the same colors as the stylesheet."""
+    try:
+        value = str(text).strip()
+        match = re.match(r"rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$", value)
+        if match:
+            red, green, blue = (int(float(match.group(i))) for i in (1, 2, 3))
+            alpha = int(float(match.group(4))) if match.group(4) is not None else 255
+            return QColor(red, green, blue, max(0, min(255, alpha)))
+        color = QColor(value)  # #rrggbb and #aarrggbb go through QColor directly
+        if color.isValid():
+            return color
+    except Exception:
+        pass
+    return QColor(fallback)
+
+
+def theme_color(key, fallback="#e5e9f2"):
+    """Read one color of the active theme (the same keys THEME_COLORS and STYLE_TEMPLATE use)"""
+    palette = THEME_COLORS.get(CONFIG.get("主题", "深色"), THEME_COLORS["深色"])
+    return parse_style_color(palette.get(key, fallback), fallback)
+
 
 STYLE_TEMPLATE = """
 QWidget { font-family: "Microsoft YaHei UI"; }
