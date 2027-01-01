@@ -882,6 +882,7 @@ class BoxIcon(QToolButton):
         self.setAcceptDrops(True)  # the icon accepts drops itself: dropping onto another icon reorders
         self._press_pos = None
         self._click_sound_timer = None  # deferred click sound timer, dropped as soon as the gesture turns out to be a double click or a drag
+        self._open_on_release = False  # opening is deferred to the mouse release, see mouseDoubleClickEvent
 
     def paintEvent(self, event):
         """Draw the icon button here instead of letting the style draw a single line of text:
@@ -990,7 +991,22 @@ class BoxIcon(QToolButton):
     def mouseDoubleClickEvent(self, event):
         self._cancel_click_sound()  # a double click clicks once: drop the tap queued by the first press
         play_double_click_sound()
+        # Never start the program here: a double click arrives on the second press, when the left button is
+        # still held down. Hiding the top most box at that moment sends the following release to whatever
+        # window sits under the pointer - and if that is an Explorer window, that one stray click lands in its
+        # address bar and pops its path dropdown open. So wait for the release, then open.
+        if event.button() == Qt.LeftButton:
+            self._open_on_release = True
+            return
         self._open_item()
+
+    def mouseReleaseEvent(self, event):
+        """The double click's release: button is up now, so it is safe to hide the box and launch"""
+        super().mouseReleaseEvent(event)
+        if self._open_on_release and event.button() == Qt.LeftButton:
+            self._open_on_release = False
+            self._press_pos = None
+            self._open_item()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -1007,6 +1023,7 @@ class BoxIcon(QToolButton):
         if (event.pos() - self._press_pos).manhattanLength() < 12:
             return
         self._press_pos = None
+        self._open_on_release = False  # turned into a drag: do not launch anything on release
         self._cancel_click_sound()  # this is a drag out to reorder, not a click: drop the queued tap
         drag = QDrag(self)
         data = QMimeData()
