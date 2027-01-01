@@ -1264,13 +1264,48 @@ class CategoryPage(QWidget):
         columns = max(3, available_width // cell_width)
         return int(columns)
 
+    def _rows_and_cell(self):
+        """Return (columns, rows, cell_width, cell_height, margin) for the current page size and entry count.
+            Both the cell painting and the content height calculation go through here, so they never disagree."""
+        s = max(0, int(CONFIG.get("图标间距", DEFAULT_SPACING)))
+        margin = s + 4
+        columns = self._current_columns()
+        cell_width = ICON_BUTTON_WIDTH + s
+        cell_height = ICON_BUTTON_HEIGHT + s
+        if self.virtual:
+            entry_count = sum(len(c["条目"]) for c in CONFIG["分类"] if not c.get("虚拟"))
+        else:
+            entry_count = len(self.category["条目"])
+        rows = max(3, (entry_count + columns - 1) // columns)
+        return columns, rows, cell_width, cell_height, margin
+
+    def content_height(self):
+        """Total height the icon grid needs: this is the page minimum height, the page no longer
+            asks the window to be taller than the user wants it (a scroll area handles the overflow)"""
+        _columns, rows, _cw, cell_height, margin = self._rows_and_cell()
+        return margin * 2 + rows * cell_height
+
+    def minimumSizeHint(self):
+        """The width is never demanded here: the page always takes the width it is given and reflows its columns,
+            only the height of the icon rows is reported, so the box stays freely resizable."""
+        return QSize(0, self.content_height())
+
     def resizeEvent(self, event):
         """Fired when the window is resized: reflow the icons when the column count changed"""
         super().resizeEvent(event)
         columns = self._current_columns()
         if columns != self._last_columns:
             self.rebuild_grid()
+        else:
+            self.updateMinimumHeight()
         self.update()  # repaint the cell background (cell lines always fill the new size)
+
+    def updateMinimumHeight(self):
+        """Tell the surrounding scroll area how tall the grid is now (row count may have changed with the width)"""
+        height = self.content_height()
+        if self.minimumHeight() != height:
+            self.setMinimumHeight(height)
+            self.updateGeometry()
 
     def rebuild_grid(self):
         """Clear every icon button of the grid and lay them out again for the current entries and column count.
@@ -1319,6 +1354,7 @@ class CategoryPage(QWidget):
             # the empty hint spans the whole row (all columns)
             self.grid.addWidget(hint, 0, 0, 1, columns)
         _mute_hover_sound()  # the whole grid gets new widgets = a source of phantom enter events, mute those too
+        self.updateMinimumHeight()  # row count may have changed: tell the scroll area the new content height
         self.update()  # repaint the cell lines after the icons were rebuilt
 
     def paintEvent(self, event):
@@ -1331,17 +1367,7 @@ class CategoryPage(QWidget):
         color = QColor(255, 255, 255, 22)  # a very faint white that does not distract from the icons
         painter.setPen(color)
 
-        s = max(0, int(CONFIG.get("图标间距", DEFAULT_SPACING)))
-        margin = s + 4
-        columns = self._current_columns()
-        cell_width = ICON_BUTTON_WIDTH + s   # distance between the centers of two columns
-        cell_height = ICON_BUTTON_HEIGHT + s
-
-        if self.virtual:
-            entry_count = sum(len(c["条目"]) for c in CONFIG["分类"] if not c.get("虚拟"))
-        else:
-            entry_count = len(self.category["条目"])
-        total_rows = max(3, (entry_count + columns - 1) // columns)
+        columns, total_rows, cell_width, cell_height, margin = self._rows_and_cell()
 
         # vertical lines: each one is aligned with the center of an icon button
         for i in range(columns):
@@ -1613,7 +1639,7 @@ class OrganizerWindow(QWidget):
         self._sidebar_map = []  # left column button number -> category index
         for index, category in enumerate(CONFIG["分类"]):
             page = CategoryPage(self, category)
-            self.page_stack.addWidget(page)
+            self.page_stack.addWidget(self._wrap_scroll(page))
             # count: the All overview is the sum of all real categories
             if category.get("虚拟"):
                 count = sum(len(c["条目"]) for c in CONFIG["分类"] if not c.get("虚拟"))
@@ -1639,6 +1665,27 @@ class OrganizerWindow(QWidget):
         # try to stay on the category that was open (the old index may be gone, then move to a neighbour)
         if self.page_stack.count():
             self._switch_category(max(0, min(previous_index, self.page_stack.count() - 1)))
+
+    def _wrap_scroll(self, page):
+        """Put a category page inside a scroll area.
+            Why: the page reports only the height of its icon rows, never the width, so the box can be dragged
+            to any size the user wants; icons that do not fit scroll instead of pushing the window bigger."""
+        scroll = QScrollArea()
+        scroll.setObjectName("分类滚动区")
+        scroll.setWidgetResizable(True)          # the page always takes the viewport width
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # narrow window = fewer columns, not a side scrollbar
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.setWidget(page)
+        return scroll
+
+    def page_at(self, index):
+        """The CategoryPage at a stack index (every page sits inside its own scroll area)"""
+        holder = self.page_stack.widget(index)
+        if isinstance(holder, QScrollArea):
+            return holder.widget()
+        return holder
 
     def _switch_category(self, index):
         """Single entry point for switching category: flip the page and highlight the matching left column button"""
@@ -1795,7 +1842,7 @@ class OrganizerWindow(QWidget):
         """The search text changed: remember the keyword and rebuild the grid of every category page (filtering happens inside)"""
         self.search_text = text or ""
         for i in range(self.page_stack.count()):
-            page = self.page_stack.widget(i)
+            page = self.page_at(i)  # the pages sit inside scroll areas now
             if isinstance(page, CategoryPage):
                 page._last_columns = None
                 page.rebuild_grid()
@@ -2348,7 +2395,7 @@ class SettingsDialog(QDialog):
         if main_window is None:
             return
         for i in range(main_window.page_stack.count()):
-            page = main_window.page_stack.widget(i)
+            page = main_window.page_at(i)  # the pages sit inside scroll areas now
             if isinstance(page, CategoryPage):
                 page.apply_spacing()
                 # the spacing changed, so the column count may change too; only reflow when it really did (avoids jitter)
