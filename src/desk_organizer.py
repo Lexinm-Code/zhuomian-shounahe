@@ -1483,6 +1483,23 @@ def is_fullscreen_foreground():
 class OrganizerWindow(QWidget):
     # Signal names must be ASCII (a Qt meta object system limitation)
     show_request = pyqtSignal()
+    # the global mouse hook that watches for a double click on empty desktop space (None = switched off)
+    desktop_hook = None
+
+    def set_desktop_hook(self, enabled):
+        """Install or remove the desktop double click hook while the program is running, so the switch in the
+            settings dialog takes effect at once. With the hook removed the program takes no part at all in the
+            mouse input of the system, which is also the first thing to try when some other window behaves oddly."""
+        if enabled:
+            if self.desktop_hook is None:
+                self.desktop_hook = DesktopDoubleClickHook(lambda x, y: self.show_request.emit())
+                self.desktop_hook.start()
+        elif self.desktop_hook is not None:
+            try:
+                self.desktop_hook.stop()
+            except Exception:
+                pass
+            self.desktop_hook = None
 
     def __init__(self):
         super().__init__()
@@ -2362,6 +2379,15 @@ class SettingsDialog(QDialog):
         theme_row.addStretch()
         layout.addLayout(theme_row)
 
+        self.dc_check = QCheckBox("双击桌面空白处唤出收纳盒（全局鼠标钩子）")
+        self.dc_check.setToolTip(
+            "关掉以后本程序不再安装全局鼠标钩子，鼠标操作完全不经过它（排查「用着用着别的窗口怪怪的」时可以先关掉它试试）。\n"
+            "关掉后唤出方式：左键单击任务栏托盘图标，或者用下面那条「鼠标顶住屏幕边唤出」。\n"
+            "开关立刻生效，不用重启。"
+        )
+        self.dc_check.setChecked(bool(CONFIG.get("双击唤出", True)))
+        layout.addWidget(self.dc_check)
+
         self.edge_check = QCheckBox("鼠标顶住窗口停靠的屏幕边约 0.3 秒，自动唤出收纳盒")
         self.edge_check.setToolTip("把窗口拖到屏幕上/左/右边贴住，唤出就只响应那一条边；\n没贴边则不触发，下边缘永远留给任务栏；\n游戏或全屏应用在前台时自动安静，不抢焦点。")
         self.edge_check.setChecked(bool(CONFIG.get("边缘唤出", True)))
@@ -2446,6 +2472,10 @@ class SettingsDialog(QDialog):
         CONFIG["自动分类"] = self.auto_type_check.isChecked()
         CONFIG["边缘唤出"] = self.edge_check.isChecked()
 
+        # desktop double click: the global mouse hook is installed / removed right here, no restart needed
+        CONFIG["双击唤出"] = self.dc_check.isChecked()
+        self.main_window.set_desktop_hook(CONFIG["双击唤出"])
+
         # tidy desktop: the desktop auto sort switch (the scanner reads it every 5 s, enabling it starts work at once)
         CONFIG["桌面自动收纳"] = self.autosort_check.isChecked()
 
@@ -2485,6 +2515,7 @@ class SettingsDialog(QDialog):
         # classification/appearance defaults: auto classify on, edge reveal on, dark theme
         self.auto_type_check.setChecked(True)
         self.edge_check.setChecked(True)
+        self.dc_check.setChecked(True)
         self.theme_combo.setCurrentText("深色")
         # tidy desktop is off by default (it touches the user desktop, so the user has to enable it)
         self.autosort_check.setChecked(False)
@@ -2886,17 +2917,20 @@ def main():
     write_startup_log("主窗口和托盘图标创建完成")
 
     # global mouse hook: double clicking empty desktop space shows the box (the callback crosses back through a signal)
-    hook = DesktopDoubleClickHook(lambda x, y: main_window.show_request.emit())
-    hook.start()
+    main_window.set_desktop_hook(bool(CONFIG.get("双击唤出", True)))
+    hook = main_window.desktop_hook
     # the hook installs in its own thread, wait up to 1 s for the result and log it
-    for _ in range(20):
-        if hook.install_state is not None:
-            break
-        time.sleep(0.05)
-    if hook.install_state:
-        write_startup_log("确认：鼠标钩子安装成功，双击桌面功能可用")
+    if hook is not None:
+        for _ in range(20):
+            if hook.install_state is not None:
+                break
+            time.sleep(0.05)
+        if hook.install_state:
+            write_startup_log("确认：鼠标钩子安装成功，双击桌面功能可用")
+        else:
+            write_startup_log("警告：鼠标钩子安装失败，双击桌面将无反应（详见上面的错误码）")
     else:
-        write_startup_log("警告：鼠标钩子安装失败，双击桌面将无反应（详见上面的错误码）")
+        write_startup_log("双击桌面唤出已在设置里关闭，本次不安装鼠标钩子")
 
     write_startup_log("主窗口和托盘图标创建完成")
 
@@ -2904,7 +2938,8 @@ def main():
 
     def _on_quit():  # cleanup on exit
         try:
-            hook.stop()
+            if main_window.desktop_hook is not None:
+                main_window.desktop_hook.stop()
         except Exception:
             pass
         release_lock()  # drop our own lock so the next launch is not mistaken for a second instance

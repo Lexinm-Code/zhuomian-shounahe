@@ -9,6 +9,7 @@
     main thread through a Qt signal."""
 import ctypes
 import os
+import queue
 import sys
 import time
 import threading
@@ -28,11 +29,33 @@ else:
     _HOOK_LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "startup.log")
 
 
+_LOG_QUEUE = queue.Queue()
+_LOG_WRITER_STARTED = False
+
+
+def _drain_log_queue():
+    """Background writer: pulls the queued lines and appends them to the file, never inside the hook callback"""
+    while True:
+        content = _LOG_QUEUE.get()
+        try:
+            with open(_HOOK_LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(content)
+        except Exception:
+            pass
+        finally:
+            _LOG_QUEUE.task_done()
+
+
 def write_hook_log(content):
-    """Append one line to the startup log (the hook runs in its own thread, a failure must not affect the mouse)"""
+    """Queue one line for the writer thread.
+        A low level mouse hook must return in well under a millisecond: any disk work inside the callback
+        stalls the mouse input of the whole desktop, so the file is only ever touched from here."""
+    global _LOG_WRITER_STARTED
     try:
-        with open(_HOOK_LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(f"[{time.strftime('%H:%M:%S')}] [鼠标钩子] {content}\n")
+        _LOG_QUEUE.put_nowait(f"[{time.strftime('%H:%M:%S')}] [鼠标钩子] {content}\n")
+        if not _LOG_WRITER_STARTED:
+            _LOG_WRITER_STARTED = True
+            threading.Thread(target=_drain_log_queue, name="钩子日志", daemon=True).start()
     except Exception:
         pass
 
@@ -220,7 +243,12 @@ class DesktopDoubleClickHook:
                 hit_info = MouseStruct.from_address(l_param)
                 if not (hit_info.flags & LLMHF_INJECTED):
                     # only real mouse clicks are handled (simulated clicks are ignored, so nothing fires twice)
+                    started = time.perf_counter()
                     self._analyze_press(hit_info)
+                    # self check: this callback delays the mouse of the whole desktop, so a slow run is recorded
+                    cost_ms = (time.perf_counter() - started) * 1000.0
+                    if cost_ms > 3.0:
+                        write_hook_log("单次判定耗时 %.1f ms，已经偏慢（会拖慢鼠标）" % cost_ms)
         except Exception as e:
             # a failure in the decision logic must be recorded, never swallowed silently like before
             import traceback as _tb
@@ -251,6 +279,5 @@ class DesktopDoubleClickHook:
         if is_blank:
             write_hook_log(f"双击桌面空白处 坐标({current[1]},{current[2]}) → 通知主窗口")
             self._callback(current[1], current[2])
-        else:
-            # a click on a desktop icon, the taskbar or another window does not count
-            write_hook_log(f"双击成立但不在桌面空白处 坐标({current[1]},{current[2]}) → 不弹出")
+        # a double click somewhere else (Explorer, other windows, the taskbar) is the normal case and
+        # stays silent: logging every one of them used to write a line per double click of the whole desktop
